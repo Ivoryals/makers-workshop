@@ -71,3 +71,16 @@ h1,h2,h3,.brand b,.slot-name,.queue-person b,.person b{
 .capacity .active-number{font-size:1em;color:var(--ink)}
 .qr-link{font-size:.85rem;word-break:break-all;color:var(--purple);text-align:center;text-decoration:none}
 .admin-row button:disabled{cursor:not-allowed}
+
+/* Booking categories: purple accent for the reserved quick slot, original status colors remain. */
+.kind-picker[hidden]{display:none}
+.kind-picker{margin:0}
+.kind-tag{display:inline-flex;align-items:center;font-size:.77rem;font-weight:700;line-height:1.4;color:#5141be;background:#f1eeff;padding:3px 8px;border-radius:7px;white-space:nowrap}
+.kind-tag.quick{background:#ded7ff;color:#3527a6}
+.slot.quick-slot{border:2px solid var(--purple)}
+.slot-top:has(.slot-kind){justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.slot-kind{font-size:clamp(.72rem,.9vw,.96rem);line-height:1.35;font-weight:700}
+.quick-slot .slot-kind{color:#3527a6}
+.queue-person{flex-wrap:wrap}
+.person .kind-tag{align-self:flex-start;margin-top:3px}
+.qr-link{display:none}
