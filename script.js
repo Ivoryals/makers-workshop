@@ -3,6 +3,9 @@ const mode=document.body.dataset.mode, $=id=>document.getElementById(id);
 const fmt=new Intl.DateTimeFormat('he-IL',{timeZone:'Asia/Jerusalem',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const sessionLabels={morning:'לפני ההפסקה',afternoon:'אחרי ההפסקה'};
 const sessionHours={morning:'08:00–12:50',afternoon:'13:35–16:00'};
+const kindOf=s=>s?.kind==='quick'?'quick':'regular';
+const kindLabel=s=>kindOf(s)==='quick'?'תור מהיר':'תור רגיל';
+const kindTag=s=>state?.quickEnabled?'<span class="kind-tag '+kindOf(s)+'">'+kindLabel(s)+'</span>':'';
 const statuses={active:'בסדנה',waiting:'ממתין/ה',returning:'המשך לאחר ההפסקה',done:'הסתיים',cancelled:'בוטל'};
 const esc=value=>String(value??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const ticket=n=>'<span class="ticket" dir="ltr">#'+String(n).padStart(2,'0')+'</span>';
@@ -30,6 +33,11 @@ function header(){
 }
 function updateForm(){
  if(!form)return;
+ const enabled=Boolean(state?.quickEnabled);
+ show('kind-picker',enabled);
+ if(!enabled&&form.querySelector('[name=kind][value=regular]'))form.querySelector('[name=kind][value=regular]').checked=true;
+ text('duration-label',enabled?'1 / 3.5':'3.5');text('duration-caption',enabled?'שעות · מהיר / רגיל':'שעות עבודה');
+ text('duration-consent',enabled?'זמן עבודה מרבי: תור רגיל 3.5 שעות, תור מהיר שעה, עד שעת הסגירה.':'זמן עבודה מרבי: 3.5 שעות, עד שעת הסגירה.');
  const morning=form.querySelector('[value="morning"]');
  morning.disabled=state?.phase!=='morning';if(morning.disabled)morning.checked=false;
  form.querySelector('.morning-closed').hidden=!morning.disabled;
@@ -87,7 +95,7 @@ function renderRegistration(){
   else if(mine.status==='returning')detail='<p>ניתן להמשיך לאחר ההפסקה רק אם קיים מקום פנוי.</p>';
   else detail='<p>ההרשמה נסגרה. פנו לצוות במקרה הצורך.</p>';
   if(mine.status==='cancelled'&&!state.closed)detail+='<button id="new-ticket" class="ghost">הרשמה חדשה</button>';
-  $('my-ticket').innerHTML=ticket(mine.ticket)+'<h2>'+esc(mine.name)+'</h2><p class="session-badge">'+esc(sessionLabels[mine.session])+' · <bdi dir="ltr">'+esc(sessionHours[mine.session])+'</bdi></p><span class="status '+(mine.status==='active'?'green':'orange')+'"><i></i>'+esc(future?'נרשמתם לאחר ההפסקה':statuses[mine.status])+'</span>'+detail;
+  $('my-ticket').innerHTML=ticket(mine.ticket)+'<h2>'+esc(mine.name)+'</h2>'+kindTag(mine)+'<p class="session-badge">'+esc(sessionLabels[mine.session])+' · <bdi dir="ltr">'+esc(sessionHours[mine.session])+'</bdi></p><span class="status '+(mine.status==='active'?'green':'orange')+'"><i></i>'+esc(future?'נרשמתם לאחר ההפסקה':statuses[mine.status])+'</span>'+detail;
   $('new-ticket')?.addEventListener('click',()=>{saveTicket('');state.mine=null;form.reset();render();});
  }else if(state.closed)alertMsg('notice','ההרשמה אינה זמינה כעת.');
  else if(state.phase==='break')alertMsg('notice','ההרשמה פתוחה לאחר ההפסקה. הכניסה תתחדש ב-13:35.');
@@ -101,13 +109,20 @@ function groups(){
 }
 function queueNames(rows,future=false){
  if(!rows.length)return '<p class="empty-queue">'+(future?'אין הרשמות לאחר ההפסקה':'אין ממתינים כרגע')+'</p>';
- return '<div class="queue-names">'+rows.map(s=>'<div class="queue-person '+(future?'future-person':'')+'">'+ticket(s.ticket)+'<b>'+esc(s.name)+'</b></div>').join('')+'</div>';
+ return '<div class="queue-names">'+rows.map(s=>'<div class="queue-person '+(future?'future-person':'')+'">'+ticket(s.ticket)+'<b>'+esc(s.name)+'</b>'+kindTag(s)+'</div>').join('')+'</div>';
 }
 function renderDisplay(){
  const g=groups();text('active-count',g.active.length);text('waiting-count',g.current.length);text('future-count',g.future.length);
  text('board-title',state.phase==='break'?'הפסקה עד 13:35':state.phase==='closed'?'הסדנה סגורה':'מי בסדנה?');
  text('waiting-title','רשימת המתנה'+(state.phase==='morning'?' · בוקר':state.phase==='afternoon'?' · אחר הצהריים':''));
- $('slots').innerHTML=Array.from({length:5},(_,i)=>{const row=g.active[i];return row?'<div class="slot occupied"><div class="slot-top">'+ticket(row.ticket)+'</div><div class="slot-name">'+esc(row.name)+'</div><div class="slot-bottom"><span>'+(row.flexible?'המשך עבודה':'זמן נותר')+'</span>'+timerHtml(row.remaining)+'</div></div>':'<div class="slot empty"><div class="slot-top"><span class="free-dot"></span></div><div class="slot-free">מקום פנוי</div></div>';}).join('');
+ const regular=g.active.filter(s=>kindOf(s)==='regular'),quick=g.active.find(s=>kindOf(s)==='quick');
+ const layout=state.quickEnabled?[...Array.from({length:4},(_,i)=>({row:regular[i],kind:'regular'})),{row:quick||regular[4],kind:regular[4]&&!quick?'regular':'quick'}]:Array.from({length:5},(_,i)=>({row:g.active[i],kind:'regular'}));
+ $('slots').innerHTML=layout.map(({row,kind})=>{
+   const label=state.quickEnabled?'<span class="slot-kind">'+(kind==='quick'?'תור מהיר · שעה':'תור רגיל · 3.5 שעות')+'</span>':'';
+   const cls=kind==='quick'?' quick-slot':'';
+   return row?'<div class="slot occupied'+cls+'"><div class="slot-top">'+label+ticket(row.ticket)+'</div><div class="slot-name">'+esc(row.name)+'</div><div class="slot-bottom"><span>'+(row.flexible?'המשך עבודה':'זמן נותר')+'</span>'+timerHtml(row.remaining)+'</div></div>':'<div class="slot empty'+cls+'"><div class="slot-top">'+label+'<span class="free-dot"></span></div><div class="slot-free">מקום פנוי</div></div>';
+ }).join('');
+
  $('waiting-list').innerHTML=queueNames(g.current);
  show('future-queue',['morning','break'].includes(state.phase));
  $('future-list').innerHTML=queueNames(g.future,true);
@@ -119,7 +134,7 @@ function adminRow(s){
  if(s.status==='active')controls=timerHtml(s.remaining,'row-timer')+'<button class="primary small" data-action="finish" data-id="'+esc(s.id)+'">סיים וקרא לבא</button><button class="ghost small" data-action="cancel" data-id="'+esc(s.id)+'">בטל</button>';
  else if(['waiting','returning'].includes(s.status))controls='<span class="state-tag">'+esc(s.status==='returning'?statuses[s.status]:sessionLabels[s.session])+'</span><button class="ghost small" data-action="cancel" data-id="'+esc(s.id)+'">הסר</button>';
  else controls='<span>'+esc(statuses[s.status])+'</span>';
- return '<div class="admin-row">'+ticket(s.ticket)+'<div class="person"><b>'+esc(s.name)+'</b><small>'+info(s)+(s.flexible?' · המשך מותנה':'')+'</small></div>'+controls+'</div>';
+ return '<div class="admin-row">'+ticket(s.ticket)+'<div class="person"><b>'+esc(s.name)+'</b>'+kindTag(s)+'<small>'+info(s)+(s.flexible?' · המשך מותנה':'')+'</small></div>'+controls+'</div>';
 }
 function renderAdmin(){
  const authorized=state.role==='admin';show('login',!authorized);show('dashboard',authorized);
@@ -136,7 +151,7 @@ async function renderQR(){
   const matrix=window.workshopQR(registrationUrl),n=matrix.length;
   const path=matrix.flatMap((line,y)=>line.map((cell,x)=>cell?'M'+(x+4)+' '+(y+4)+'h1v1h-1z':'')).join('');
   $('qr').innerHTML='<svg viewBox="0 0 '+(n+8)+' '+(n+8)+'" role="img" aria-label="קוד QR להרשמה" shape-rendering="crispEdges"><rect width="'+(n+8)+'" height="'+(n+8)+'" fill="white"/><path d="'+path+'" fill="black"/></svg>';
-  $('qr-link').href=registrationUrl;text('qr-link',registrationUrl);
+
  }catch{ $('qr').textContent='לא ניתן לטעון QR';}
 }
 if(form){
