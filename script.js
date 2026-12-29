@@ -14,7 +14,7 @@ const show=(id,on)=>{if($(id))$(id).hidden=!on};
 function alertMsg(id,message){text(id,message||'');show(id,Boolean(message));}
 function timer(ms){const s=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function timerHtml(ms,cl=''){return '<strong class="'+cl+'" dir="ltr" data-ms="'+Number(ms||0)+'">'+timer(ms)+'</strong>'}
-let state=null,received=0,busy=false,polling=false,token='',staffSession='';
+let state=null,received=0,busy=false,polling=false,token='',staffSession='',kioskConnected=false;
 try{if(mode==='admin')staffSession=sessionStorage.getItem('makers-staff')||'';}catch{}
 function saveSession(v){staffSession=v||'';try{if(v)sessionStorage.setItem('makers-staff',v);else sessionStorage.removeItem('makers-staff')}catch{}}
 try{if(mode==='register')token=localStorage.getItem('makers-ticket')||'';}catch{}
@@ -56,12 +56,12 @@ async function fetchState(force=false){
  try{
   const data=await request({action:'state',...(mode==='register'&&token?{ticket:token}:{})});
   if(mode==='admin'&&data.role!=='admin')saveSession('');
-  state=data;received=Date.now();
+  state=data;received=Date.now();kioskConnected=true;
   if(mode==='register'&&token&&!data.mine)saveTicket('');
   if($('error')?.textContent.startsWith('אין חיבור'))alertMsg('error','');
   render();
- }catch(e){alertMsg(mode==='admin'&&$('dashboard').hidden?'login-error':'error','אין חיבור למערכת. מנסים להתחבר מחדש...');}
- finally{polling=false;updateForm();}
+ }catch(e){kioskConnected=false;alertMsg(mode==='admin'&&$('dashboard').hidden?'login-error':'error','אין חיבור למערכת. מנסים להתחבר מחדש...');}
+ finally{polling=false;updateForm();updateKiosk();}
 }
 async function action(payload){
  if(busy)return;
@@ -163,12 +163,78 @@ $('logout')?.addEventListener('click',()=>action({action:'logout'}));
 $('toggle')?.addEventListener('click',()=>action({action:'toggle'}));
 $('reset')?.addEventListener('click',()=>{if(confirm('למחוק את כל ההרשמות של היום?'))action({action:'reset'});});
 $('dashboard')?.addEventListener('click',e=>{const button=e.target.closest('button[data-action]');if(!button||busy)return;if(button.dataset.action==='cancel'&&!confirm('לבטל את ההרשמה?'))return;action({action:button.dataset.action,id:button.dataset.id});});
+
+// Kiosk uses the existing live queue and the same registration fields and API.
+// The shared kiosk never stores student tokens or details in browser storage.
+const kioskForm=$('kiosk-form'), kioskDialog=$('kiosk-dialog'), staffDialog=$('staff-dialog');
+let kioskTimer, staffTimer;
+function updateKiosk(){
+ if(!kioskForm)return;
+ const ready=kioskConnected&&!!state&&!state.closed;
+ const quick=Boolean(state?.quickEnabled);
+ show('kiosk-kind-picker',quick);
+ if(!quick)kioskForm.querySelector('[name=kind][value=regular]').checked=true;
+ const morning=kioskForm.querySelector('[value=morning]');
+ morning.disabled=state?.phase!=='morning';if(morning.disabled)morning.checked=false;
+ kioskForm.querySelector('.morning-closed').hidden=!morning.disabled;
+ kioskForm.querySelectorAll('.session-option').forEach(el=>el.classList.toggle('selected',el.querySelector('input').checked));
+ text('kiosk-duration-consent',quick?'זמן עבודה מרבי: תור רגיל 3.5 שעות, תור מהיר שעה, עד שעת הסגירה.':'זמן עבודה מרבי: 3.5 שעות, עד שעת הסגירה.');
+ kioskForm.querySelector('button[type=submit]').disabled=busy||!ready||!kioskForm.querySelector('[name=session]:checked');
+ $('kiosk-open').disabled=!ready||busy;
+ $('kiosk-close').disabled=busy;
+ $('staff-open').disabled=busy;
+}
+function resetKiosk(){
+ clearTimeout(kioskTimer);kioskForm.reset();show('kiosk-form',true);show('kiosk-success',false);alertMsg('kiosk-error','');updateKiosk();
+}
+function kioskIdle(){
+ clearTimeout(kioskTimer);kioskTimer=setTimeout(()=>{if(kioskDialog.open&&!busy)kioskDialog.close()},90000);
+}
+function clearKioskStaff(){try{sessionStorage.removeItem('makers-staff')}catch{}}
+function staffIdle(){clearTimeout(staffTimer);staffTimer=setTimeout(()=>{if(staffDialog.open)staffDialog.close()},120000);}
+if(kioskForm){
+ $('kiosk-open').addEventListener('click',()=>{if(busy)return;resetKiosk();kioskDialog.showModal();kioskIdle();});
+ $('kiosk-close').addEventListener('click',()=>{if(!busy)kioskDialog.close();});
+ $('kiosk-done').addEventListener('click',()=>kioskDialog.close());
+ kioskDialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+ kioskDialog.addEventListener('close',()=>{resetKiosk();fetchState();});
+ kioskForm.addEventListener('input',()=>{updateKiosk();kioskIdle();});
+ kioskForm.addEventListener('change',()=>{updateKiosk();kioskIdle();});
+ kioskForm.addEventListener('submit',async(e)=>{
+   e.preventDefault();if(busy||!kioskConnected||!state||state.closed||!kioskForm.reportValidity())return;
+   busy=true;clearTimeout(kioskTimer);alertMsg('kiosk-error','');updateKiosk();
+   try{
+     const fields=Object.fromEntries(new FormData(kioskForm));
+     const data=await request({action:'register',...fields});
+     if(!data.mine)throw Error('לא התקבל אישור הרשמה. פנו לצוות.');
+     kioskForm.reset();show('kiosk-form',false);show('kiosk-success',true);
+     text('kiosk-ticket','#'+String(data.mine.ticket).padStart(2,'0'));
+     text('kiosk-confirmation',data.mine.status==='active'?'אפשר להיכנס לסדנה.':'עקבו אחר מסך התורים.');
+     kioskTimer=setTimeout(()=>{if(kioskDialog.open)kioskDialog.close()},15000);
+   }catch(e){alertMsg('kiosk-error',e.message||'לא ניתן להשלים את ההרשמה.');kioskIdle();}
+   finally{busy=false;updateKiosk();fetchState();}
+ });
+ const frame=$('staff-frame');
+ $('staff-open').addEventListener('click',()=>{if(busy)return;clearKioskStaff();staffDialog.showModal();frame.src='admin.html';staffIdle();});
+ $('staff-close').addEventListener('click',()=>staffDialog.close());
+ staffDialog.addEventListener('close',()=>{clearTimeout(staffTimer);frame.src='about:blank';clearKioskStaff();fetchState();});
+ staffDialog.addEventListener('pointerdown',staffIdle);
+ staffDialog.addEventListener('keydown',staffIdle);
+ frame.addEventListener('load',()=>{if(!staffDialog.open)return;try{
+   const doc=frame.contentDocument;
+   doc.querySelectorAll('.toolbar a').forEach(a=>a.hidden=true);
+   ['pointerdown','keydown','input','touchstart'].forEach(evt=>doc.addEventListener(evt,staffIdle,{passive:true}));
+ }catch{}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(staffDialog.open)staffDialog.close();if(kioskDialog.open&&!busy)kioskDialog.close();}});
+ updateKiosk();
+}
+
 if(location.protocol==='file:'){
  alertMsg(mode==='admin'?'login-error':'error','יש לפרסם את האתר ב-GitHub Pages ולפתוח את הקישור. אין לפתוח את קובץ ה-HTML ישירות.');
  if($('login-form'))$('login-form').querySelector('button').disabled=true;
 }else{
  fetchState();setInterval(()=>{if(!document.hidden)fetchState();},mode==='register'?15000:10000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchState();});
- if(mode==='display')window.addEventListener('load',renderQR,{once:true});
+ if(mode==='display'&&$('qr'))window.addEventListener('load',renderQR,{once:true});
 }
 updateClock();setInterval(updateClock,1000);
