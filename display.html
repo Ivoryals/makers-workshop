@@ -1,6 +1,21 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>סדנת מייקרים | מסך תורים</title><link rel="stylesheet" href="style.css?v=2"><script defer src="assets/qrcode.js"></script><script defer src="config.js"></script><script type="module" src="script.js?v=2"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>סדנת מייקרים | מסך תורים</title><link rel="stylesheet" href="style.css?v=2"><script defer src="config.js"></script><script type="module" src="script.js?v=3"></script><style>
+.kiosk-main-button,.kiosk-staff-button{width:100%;min-height:54px;font-size:1.15rem;line-height:1.4}
+.kiosk-main-button{margin:8px 0}
+dialog.kiosk-dialog{color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px;width:min(94vw,520px);max-height:92vh;overflow:auto}
+dialog.kiosk-dialog::backdrop{background:#1c1a2673}
+.kiosk-dialog .panel-title{margin-bottom:18px}
+.kiosk-dialog .register-form{gap:14px}
+.kiosk-dialog .register-form label{line-height:1.45}
+.kiosk-dialog .register-form input:not([type=radio]),.kiosk-dialog .register-form select{padding:11px 13px}
+.kiosk-dialog .consent{font-size:.82rem}
+.kiosk-phone{-webkit-text-security:disc}
+#staff-dialog{width:min(96vw,1250px);height:92vh;max-height:92vh;padding:0;overflow:hidden}
+#staff-dialog[open]{display:flex;flex-direction:column}
+.staff-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line)}
+#staff-frame{width:100%;flex:1;min-height:0;border:0;background:var(--bg)}
+</style></head>
 <body data-mode="display">
 <div class="app display">
   <header class="header"><div class="brand"><div class="brand-mark"><span></span><span></span><span></span><span></span><span></span></div><div><b>סדנת מייקרים</b><small>תצוגת תורים</small></div></div><div class="header-end"><span id="open-status" class="status muted"><i></i>מתחבר...</span><strong id="clock" class="clock" dir="ltr"></strong></div></header>
@@ -16,6 +31,41 @@
         <div id="return-line" class="return-line" hidden></div>
       </div>
     </section>
-    <aside class="scan-panel"><span class="eyebrow">הצטרפו לתור</span><h2>סרקו<br>להרשמה</h2><div id="qr" class="qr"><div class="qr-loading">טוען קוד QR</div></div><p>מלאו את הפרטים בטלפון והשם שלכם יופיע כאן.</p><div class="break-info"><b dir="ltr">08:00–16:00</b><span>הפסקה <bdi dir="ltr">12:50–13:35</bdi></span></div></aside>
+    <aside class="scan-panel">
+      <span class="eyebrow">הצטרפו לתור</span><h2>הרשמה<br>לסדנה</h2>
+      <button id="kiosk-open" type="button" class="primary kiosk-main-button">הרשמה לתור</button>
+      <div class="break-info"><b dir="ltr">08:00–16:00</b><span>הפסקה <bdi dir="ltr">12:50–13:35</bdi></span></div>
+      <button id="staff-open" type="button" class="ghost kiosk-staff-button">כניסת צוות</button>
+    </aside>
   </main>
-</div></body></html>
+</div>
+<dialog class="kiosk-dialog" id="kiosk-dialog" aria-labelledby="kiosk-title">
+  <div class="panel-title"><h2 id="kiosk-title">הרשמה לסדנה</h2><button type="button" class="ghost small" id="kiosk-close">חזרה למסך התורים</button></div>
+  <p class="alert" id="kiosk-error" role="alert" hidden></p>
+  <form id="kiosk-form" autocomplete="off" class="register-form">
+        <label>שם מלא<input name="name" type="text" autocomplete="off" maxlength="60" required placeholder="שם פרטי ומשפחה"></label>
+        <label>מספר טלפון<input name="phone" type="tel" class="kiosk-phone" dir="ltr" autocomplete="off" inputmode="tel" required placeholder="05X-XXXXXXX"><small>מספר הטלפון נגיש לצוות בלבד.</small></label>
+        <label>מחלקה<select name="department" required><option value="">בחרו מחלקה</option><option>אדריכלות</option><option>עיצוב אופנה</option><option>תקשורת חזותית</option><option>אחר</option></select></label>
+        <fieldset id="kiosk-kind-picker" class="session-picker kind-picker" hidden><legend>בחרו סוג תור</legend><div class="session-options">
+          <label class="session-option"><input type="radio" name="kind" value="regular" checked required><span><b>תור רגיל</b><strong>עד 3.5 שעות</strong><small>4 מקומות</small></span></label>
+          <label class="session-option quick-option"><input type="radio" name="kind" value="quick" required><span><b>תור מהיר</b><strong>עד שעה</strong><small>מקום אחד</small></span></label>
+        </div></fieldset>
+        <fieldset class="session-picker"><legend>בחרו שעות עבודה</legend><div class="session-options">
+          <label class="session-option"><input type="radio" name="session" value="morning" required><span><b>לפני ההפסקה</b><strong dir="ltr">08:00–12:50</strong><small class="morning-closed" hidden>ההרשמה הסתיימה</small></span></label>
+          <label class="session-option"><input type="radio" name="session" value="afternoon" required><span><b>אחרי ההפסקה</b><strong dir="ltr">13:35–16:00</strong></span></label>
+        </div></fieldset>
+        <p class="consent">בהרשמה, שמכם הפרטי ואות ראשונה משם המשפחה יוצגו עם מספר התור במסך הסדנה. ההרשמה לאותו יום בלבד. <span id="kiosk-duration-consent">זמן עבודה מרבי: 3.5 שעות, עד שעת הסגירה.</span></p>
+        <button class="primary" type="submit" disabled>הרשמה לתור</button>
+      </form>
+  <div class="confirmation" id="kiosk-success" hidden>
+    <span class="ticket" id="kiosk-ticket" dir="ltr"></span>
+    <h2>נרשמתם בהצלחה!</h2>
+    <p id="kiosk-confirmation"></p>
+    <button type="button" class="primary" id="kiosk-done">סיום וחזרה למסך התורים</button>
+  </div>
+</dialog>
+<dialog class="kiosk-dialog" id="staff-dialog" aria-label="ניהול הסדנה">
+  <div class="staff-dialog-head"><h2>ניהול הסדנה</h2><button type="button" class="ghost" id="staff-close">חזרה למסך התורים</button></div>
+  <iframe id="staff-frame" src="about:blank" title="כניסת צוות"></iframe>
+</dialog>
+</body></html>
